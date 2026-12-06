@@ -1,6 +1,6 @@
 # Démos — M01 « .NET — les fondamentaux »
 
-Une démo par slide de code du deck M01. Chaque démo a un code qui ne change jamais, de `D01` à `D27` (le code D12 n'est pas dans ce dépôt) : c'est le début du nom de son dossier, et c'est l'étiquette « démo D17 » affichée en bas à droite des slides qu'elle prouve. Chaque démo se lance avec **une commande** et écrit elle-même la preuve : pas de second terminal, pas de `curl`, pas de base à préparer.
+Une démo par slide de code du deck M01. Chaque démo a un code qui ne change jamais, de `D01` à `D30` (le code D12 n'est pas dans ce dépôt) : c'est le début du nom de son dossier, et c'est l'étiquette « démo D17 » affichée en bas à droite des slides qu'elle prouve. Chaque démo se lance avec **une commande** et écrit elle-même la preuve : pas de second terminal, pas de `curl`, pas de base à préparer.
 
 ## Lancer une démo
 
@@ -12,7 +12,7 @@ dotnet run
 Il faut :
 
 - le SDK **.NET 10** pour toutes les démos ;
-- **LocalDB** (installé avec Visual Studio) pour les démos D02, D20, D21, D23 et D27. Chacune crée sa propre base `HireMe_Dnn` et la recrée à chaque lancement : votre base `HireMe` n'est jamais touchée ;
+- **LocalDB** (installé avec Visual Studio) pour les démos D02, D20, D21, D23, D27, D29 et D30. Chacune crée sa propre base `HireMe_Dnn` et la recrée à chaque lancement : votre base `HireMe` n'est jamais touchée ;
 - **Git** pour la démo D25.
 
 Le fichier `nuget.config` limite la restauration à nuget.org : aucune démo ne demande d'identifiants.
@@ -47,6 +47,9 @@ Le fichier `nuget.config` limite la restauration à nuget.org : aucune démo ne 
 | D25 | Git garde le mot de passe supprimé | `D25-secret-in-git-history` | `dotnet run` |
 | D26 | Même clé, une source par environnement | `D26-secrets-by-environment` | trois commandes, voir plus bas |
 | D27 | La pagination ; le numéro de suivi et la métrique d'une requête | `D27-paging-and-telemetry` | `dotnet run` |
+| D28 | Deux façons de valider : la validation intégrée de .NET 10, et FluentValidation pour une règle métier | `D28-builtin-validation` | `dotnet run` |
+| D29 | Un filtre de requête nommé : une mission marquée supprimée ne réapparaît dans aucune requête | `D29-named-query-filter` | `dotnet run` |
+| D30 | `Join` ou `LeftJoin` : toutes les missions, même celles sans freelance | `D30-left-join` | `dotnet run` |
 
 Les labs que les étudiants font eux-mêmes sont à côté : `M01-solid-refactor`, `M01-money-lab`, `M01-environment-lab` et `M01-captive-dependency`.
 
@@ -732,3 +735,63 @@ Trois blocs, un par gardien de la slide. Dans le terminal, la sortie est en coul
 ```
 
 Bloc 1 : l'API répond 200 aux deux sites ; seul l'en-tête change, et c'est le navigateur qui décide. Bloc 2 : la limite est de 3 recherches par 10 secondes. Bloc 3 : `/health` répond sans clé ni connexion.
+
+### D28-builtin-validation
+
+```text
+── 1. A bad shape: an empty title and a budget of -50 ──────────────────────────
+   One field is enough to decide: the built-in validation answers.
+   built-in validation         : HTTP/1.1 400 Bad Request
+      TitleEn: The TitleEn field is required.
+      Budget: The field Budget must be between 1 and 1000000.
+── 2. A business rule: an urgent mission at 200 ────────────────────────────────
+   The rule needs two fields (urgent AND budget): an attribute cannot see it.
+   built-in validation alone   : HTTP/1.1 201 Created
+   built-in + FluentValidation : HTTP/1.1 400 Bad Request
+      Budget: An urgent mission costs more than 500.
+── 3. A valid request: an urgent mission at 1200 ───────────────────────────────
+   built-in + FluentValidation : HTTP/1.1 201 Created
+```
+
+Bloc 1 : un seul champ suffit pour décider, la validation intégrée répond 400. Bloc 2 : la règle « une mission urgente coûte plus de 500 » regarde deux champs ; la validation intégrée seule laisse passer (201), FluentValidation refuse (400). La question à se poser : « ce champ suffit-il, tout seul, pour décider ? »
+
+### D29-named-query-filter
+
+Il faut LocalDB.
+
+```text
+0. database HireMe_D29 created: 5 missions, 2 of them marked as deleted
+1. The list page asks for all missions. Nobody wrote a WHERE:
+   missions returned: 3
+   SELECT [m].[Id], [m].[Budget], [m].[IsDeleted], [m].[TitleEn] FROM [Missions] AS [m] WHERE [m].[IsDeleted] = CAST(0 AS bit)
+2. A new query, written later by someone who forgot about deleted missions:
+   missions over 1000 returned: 2 (Logo redesign, Booking website)
+   SELECT [m].[Id], [m].[Budget], [m].[IsDeleted], [m].[TitleEn] FROM [Missions] AS [m] WHERE [m].[IsDeleted] = CAST(0 AS bit) AND [m].[Budget] > 1000.0
+3. The administrator's page switches this one filter off, by its name:
+   missions returned: 5, of which deleted: 2
+   SELECT [m].[Id], [m].[Budget], [m].[IsDeleted], [m].[TitleEn] FROM [Missions] AS [m]
+```
+
+Les blocs 1 et 2 n'ont écrit aucun `WHERE` sur `IsDeleted` : EF Core l'ajoute lui-même. Au bloc 3, la page de l'administrateur coupe ce filtre, et lui seul, par son nom.
+
+### D30-left-join
+
+Il faut LocalDB.
+
+```text
+0. database HireMe_D30 created: 4 missions, 2 of them with an accepted proposal
+1. Join: only the missions that have an accepted proposal
+   rows: 2
+   Booking website      Lea
+   Logo redesign        Amira
+   SELECT [m].[TitleEn], [p0].[Freelancer] FROM [Missions] AS [m] INNER JOIN ( SELECT [p].[Freelancer], [p].[MissionId] FROM [Proposals] AS [p] WHERE [p].[Accepted] = CAST(1 AS bit) ) AS [p0] ON [m].[Id] = [p0].[MissionId]
+2. LeftJoin: every mission, with its freelancer when there is one
+   rows: 4
+   Booking website      Lea
+   Logo redesign        Amira
+   Newsletter template  (nobody yet)
+   Security audit       (nobody yet)
+   SELECT [m].[TitleEn], [p0].[Freelancer] FROM [Missions] AS [m] LEFT JOIN ( SELECT [p].[Freelancer], [p].[MissionId] FROM [Proposals] AS [p] WHERE [p].[Accepted] = CAST(1 AS bit) ) AS [p0] ON [m].[Id] = [p0].[MissionId]
+```
+
+`Join` devient `INNER JOIN` et perd les deux missions sans proposition acceptée ; `LeftJoin` devient `LEFT JOIN` et les garde toutes.
