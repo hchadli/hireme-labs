@@ -1,35 +1,43 @@
-// Demo D21: four experiments on the same 500 missions (100 of them open).
+// Demo D21: six experiments on the same 500 missions (100 of them open).
 // Every SQL command EF Core sends is counted, so you see what really leaves your code.
+// Each experiment has a small drawing, and the numbers that matter are in colour: green is fine, red is the trap.
 // It needs LocalDB (installed with Visual Studio). It uses its own database, HireMe_D21.
 using System.Data.Common;
 using System.Diagnostics;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Spectre.Console;
 
 var ct = CancellationToken.None;
 await Seed();
 
 // ── On the slide: IQueryable or IEnumerable ──
-Console.WriteLine("1. IQueryable<Mission>: the filter becomes SQL");
+Title("1. IQueryable<Mission>: the filter becomes SQL");
+AnsiConsole.MarkupLine("   database, 500 missions ──[green]WHERE Status = 'Open'[/]──► [green]100 rows[/] ──► your PC");
 await using (var db = Db.Create())
 {
     IQueryable<Mission> missions = db.Missions;      // the filter becomes SQL
     var open = await missions.Where(m => m.Status == MissionStatus.Open).ToListAsync(ct);
-    Console.WriteLine($"   open missions: {open.Count} | rows that left the database: {db.ChangeTracker.Entries<Mission>().Count()}");
-    Console.WriteLine("   " + OneLine(Db.Counter.LastSql));
+    AnsiConsole.MarkupLine($"   open missions: {open.Count} | rows that left the database: [bold green]{db.ChangeTracker.Entries<Mission>().Count()}[/]");
+    Sql(Db.Counter.LastSql);
 }
 
-Console.WriteLine("2. IEnumerable<Mission>: the filter runs in C#");
+Title("2. IEnumerable<Mission>: the filter runs in C#");
+AnsiConsole.MarkupLine("   database, 500 missions ──► [red]500 rows[/] ──► your PC ──[red]filter in C#[/]──► 100 kept");
 await using (var db = Db.Create())
 {
     IEnumerable<Mission> missions = db.Missions;     // the filter runs in C#
     var open = missions.Where(m => m.Status == MissionStatus.Open).ToList();
-    Console.WriteLine($"   open missions: {open.Count} | rows that left the database: {db.ChangeTracker.Entries<Mission>().Count()}");
-    Console.WriteLine("   " + OneLine(Db.Counter.LastSql));
+    AnsiConsole.MarkupLine($"   open missions: {open.Count} | rows that left the database: [bold red]{db.ChangeTracker.Entries<Mission>().Count()}[/]");
+    Sql(Db.Counter.LastSql);
 }
+Bars("Rows sent to your PC", ("IQueryable ", 100, Color.Green), ("IEnumerable", 500, Color.Red));
+Verdict("Same 100 missions on screen. One word decides who does the filtering.");
 
 // ── On the slide: the N+1 trap ──
-Console.WriteLine("3. N+1: one query for the list, then one more for each mission");
+Title("3. N+1: one query for the list, then one more for each mission");
+AnsiConsole.MarkupLine("   your PC ──[red]1 query[/]──► the list, then ──[red]500 queries[/]──► one per mission");
+int slowCommands;
 await using (var db = Db.Create())
 {
     Db.Counter.Reset();
@@ -41,12 +49,14 @@ await using (var db = Db.Create())
         var count = await db.Proposals.CountAsync(p => p.MissionId == m.Id, ct);
         items.Add(new MissionListItem(m.Id, m.TitleEn, count));
     }
-    Console.WriteLine($"   items: {items.Count} | proposals counted: {items.Sum(i => i.ProposalCount)} | {clock.ElapsedMilliseconds} ms");
-    Console.WriteLine($"   commands executed: {Db.Counter.Executed} (failed: {Db.Counter.Failed})");
+    slowCommands = Db.Counter.Executed;
+    AnsiConsole.MarkupLine($"   items: {items.Count} | proposals counted: {items.Sum(i => i.ProposalCount)} | {clock.ElapsedMilliseconds} ms");
+    AnsiConsole.MarkupLine($"   [bold red]commands executed: {Db.Counter.Executed} (failed: {Db.Counter.Failed})[/]");
 }
 
 // ── On the slide: one SELECT, only the columns the page shows ──
-Console.WriteLine("4. Projection: the same list in one query");
+Title("4. Projection: the same list in one query");
+AnsiConsole.MarkupLine("   your PC ──[green]1 query[/]──► the list with its counts, all at once");
 await using (var db = Db.Create())
 {
     Db.Counter.Reset();
@@ -54,14 +64,18 @@ await using (var db = Db.Create())
     var items = await db.Missions
         .Select(m => new MissionListItem(m.Id, m.TitleEn, m.Proposals.Count))
         .ToListAsync(ct);
-    Console.WriteLine($"   items: {items.Count} | proposals counted: {items.Sum(i => i.ProposalCount)} | {clock.ElapsedMilliseconds} ms");
-    Console.WriteLine($"   commands executed: {Db.Counter.Executed} (failed: {Db.Counter.Failed})");
+    AnsiConsole.MarkupLine($"   items: {items.Count} | proposals counted: {items.Sum(i => i.ProposalCount)} | {clock.ElapsedMilliseconds} ms");
+    AnsiConsole.MarkupLine($"   [bold green]commands executed: {Db.Counter.Executed} (failed: {Db.Counter.Failed})[/]");
     foreach (var line in Db.Counter.LastSql.Split('\n'))
-        Console.WriteLine("   " + line.TrimEnd());
+        AnsiConsole.MarkupLine("   [grey]" + Markup.Escape(line.TrimEnd()) + "[/]");
+    Bars("SQL commands sent", ("in a loop  ", slowCommands, Color.Red), ("one query  ", Db.Counter.Executed, Color.Green));
 }
+Verdict("Same list, same numbers. A query written inside a loop is the trap.");
 
 // ── On the slide: two people change the same mission ──
-Console.WriteLine("5. Two DbContexts load the same mission; the client cancels, then the contract is signed");
+Title("5. Two people load the same mission, then both save");
+AnsiConsole.MarkupLine("   [bold]client    [/] loads ──► sets Cancelled ──► [green]saves: ok[/]");
+AnsiConsole.MarkupLine("   [bold]freelancer[/] loads ──────────────────────────────► sets InProgress ──► [red]refused[/]");
 await using (var dbA = Db.Create())
 await using (var dbB = Db.Create())
 {
@@ -71,27 +85,33 @@ await using (var dbB = Db.Create())
 
     forClient.Status = MissionStatus.Cancelled;
     await dbA.SaveChangesAsync(ct);
-    Console.WriteLine("   first save (Cancelled): ok");
+    AnsiConsole.MarkupLine("   first save (Cancelled): [green]ok[/]");
 
     forFreelancer.Status = MissionStatus.InProgress;
     try
     {
         await dbB.SaveChangesAsync(ct);
-        Console.WriteLine("   second save (InProgress): ok");
+        AnsiConsole.MarkupLine("   second save (InProgress): ok");
     }
     catch (DbUpdateConcurrencyException ex)
     {
-        Console.WriteLine("   second save (InProgress): " + ex.GetType().FullName);
-        Console.WriteLine("   " + ex.Message);
+        AnsiConsole.MarkupLine("   second save (InProgress): [bold red]refused[/]");
+        AnsiConsole.MarkupLine("   [bold red]" + Markup.Escape(ex.GetType().FullName!) + "[/]");
+        // The message, without its last sentence (a link to the documentation), on short lines.
+        foreach (var line in Wrap(ex.Message.Split(" See ")[0], 72))
+            AnsiConsole.MarkupLine("   [grey]" + Markup.Escape(line) + "[/]");
     }
 
     await using var check = Db.Create();
     var status = await check.Missions.Where(m => m.Id == id).Select(m => m.Status).SingleAsync(ct);
-    Console.WriteLine($"   status in the database: {status}");
+    AnsiConsole.MarkupLine($"   status in the database: [bold]{status}[/]");
 }
+Verdict("The second save loses, loudly. Nobody overwrites the other in silence.");
 
 // ── On the slide, last line: SaveChanges saves everything, or nothing ──
-Console.WriteLine("6. One SaveChanges with a valid change and an invalid one");
+Title("6. One SaveChanges with a valid change and an invalid one");
+AnsiConsole.MarkupLine("   [green]mission ─► InProgress (valid)[/]  +  [red]proposal for a missing mission (invalid)[/]");
+AnsiConsole.MarkupLine("   one SaveChanges ──► [red]nothing is saved[/]");
 await using (var db = Db.Create())
 {
     var mission = await db.Missions.Where(m => m.Status == MissionStatus.Open).FirstAsync(ct);
@@ -103,12 +123,51 @@ await using (var db = Db.Create())
     }
     catch (DbUpdateException ex)
     {
-        Console.WriteLine("   " + ex.GetType().Name + ": the proposal points at a mission that does not exist");
+        AnsiConsole.MarkupLine("   [bold red]" + ex.GetType().Name + "[/]: the proposal points at a mission that does not exist");
     }
 
     await using var check = Db.Create();
     var status = await check.Missions.Where(m => m.Id == mission.Id).Select(m => m.Status).SingleAsync(ct);
-    Console.WriteLine($"   status of the mission in the database: {status} (the valid change was not saved either)");
+    AnsiConsole.MarkupLine($"   mission status in the database: [bold]{status}[/] (the valid change was not saved)");
+}
+Verdict("All or nothing: the database never keeps half of an operation.");
+
+// A coloured title line for each experiment.
+static void Title(string text)
+{
+    AnsiConsole.WriteLine();
+    AnsiConsole.Write(new Rule("[bold]" + Markup.Escape(text) + "[/]").LeftJustified());
+}
+
+// The one sentence to remember, after an experiment.
+static void Verdict(string text) => AnsiConsole.MarkupLine("   [bold]=> " + Markup.Escape(text) + "[/]");
+
+// The SQL that really left, shortened to one line: the list of columns is replaced by "...".
+static void Sql(string sql)
+{
+    var oneLine = string.Join(" ", sql.Split('\n').Select(l => l.Trim()));
+    var from = oneLine.IndexOf(" FROM ", StringComparison.Ordinal);
+    AnsiConsole.MarkupLine("   [grey]SQL: SELECT ..." + Markup.Escape(from < 0 ? oneLine : oneLine[from..]) + "[/]");
+}
+
+// Cuts a long sentence into lines of at most `width` characters, at the spaces.
+static IEnumerable<string> Wrap(string text, int width)
+{
+    var line = "";
+    foreach (var word in text.Split(' '))
+    {
+        if (line.Length > 0 && line.Length + 1 + word.Length > width) { yield return line; line = ""; }
+        line += (line.Length > 0 ? " " : "") + word;
+    }
+    if (line.Length > 0) yield return line;
+}
+
+// Two bars side by side, so the difference is seen before it is read.
+static void Bars(string label, params (string Name, int Value, Color Colour)[] bars)
+{
+    var chart = new BarChart().Width(60).Label("[bold]" + Markup.Escape(label) + "[/]").LeftAlignLabel();
+    foreach (var bar in bars) chart.AddItem(bar.Name, bar.Value, bar.Colour);
+    AnsiConsole.Write(new Padder(chart, new Padding(3, 0, 0, 0)));
 }
 
 async Task Seed()
@@ -132,8 +191,6 @@ async Task Seed()
     await db.SaveChangesAsync(ct);
     Console.WriteLine("0. database HireMe_D21 created: 500 missions, 100 of them Open");
 }
-
-static string OneLine(string sql) => string.Join(" ", sql.Split('\n').Select(l => l.Trim()));
 
 public enum MissionStatus { Draft, Open, InProgress, Completed, Cancelled }
 

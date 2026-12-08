@@ -1,6 +1,6 @@
 # Démos — M01 « .NET — les fondamentaux »
 
-Une démo par slide de code du deck M01. Chaque démo a un code qui ne change jamais, de `D01` à `D30` (le code D12 n'est pas dans ce dépôt) : c'est le début du nom de son dossier, et c'est l'étiquette « démo D17 » affichée en bas à droite des slides qu'elle prouve. Chaque démo se lance avec **une commande** et écrit elle-même la preuve : pas de second terminal, pas de `curl`, pas de base à préparer.
+Une démo par slide de code du deck M01. Chaque démo a un code qui ne change jamais, de `D01` à `D31` (le code D12 n'est pas dans ce dépôt) (le code D30 n'est plus utilisé) : c'est le début du nom de son dossier, et c'est l'étiquette « démo D17 » affichée en bas à droite des slides qu'elle prouve. Chaque démo se lance avec **une commande** et écrit elle-même la preuve : pas de second terminal, pas de `curl`, pas de base à préparer.
 
 ## Lancer une démo
 
@@ -12,7 +12,7 @@ dotnet run
 Il faut :
 
 - le SDK **.NET 10** pour toutes les démos ;
-- **LocalDB** (installé avec Visual Studio) pour les démos D02, D20, D21, D23, D27, D29 et D30. Chacune crée sa propre base `HireMe_Dnn` et la recrée à chaque lancement : votre base `HireMe` n'est jamais touchée ;
+- **LocalDB** (installé avec Visual Studio) pour les démos D02, D20, D21, D23, D27, D29 et D31. Chacune crée sa propre base `HireMe_Dnn` et la recrée à chaque lancement : votre base `HireMe` n'est jamais touchée ;
 - **Git** pour la démo D25.
 
 Le fichier `nuget.config` limite la restauration à nuget.org : aucune démo ne demande d'identifiants.
@@ -38,7 +38,7 @@ Le fichier `nuget.config` limite la restauration à nuget.org : aucune démo ne 
 | D16 | L'ordre des middlewares | `D16-middleware-order` | `dotnet run` |
 | D17 | Routes, verbes et codes HTTP | `D17-routes` | `dotnet run` |
 | D18 | 500 vide sans validateur, 400 lisible avec | `D18-validation` | `dotnet run` |
-| D19 | Trois gardiens : CORS, rate limiting, health check | `D19-three-guards` | `dotnet run` |
+| D19 | Trois réglages : CORS (avec le dessin de l'échange), rate limiting, health check | `D19-three-guards` | `dotnet run` |
 | D20 | EF Core écrit le schéma ; la base accepte une note de 7 ; la contrainte la refuse | `D20-check-constraint` | `dotnet run` |
 | D21 | `IQueryable` ou `IEnumerable`, N+1, projection, concurrence | `D21-query-lab` | `dotnet run` |
 | D22 | Une exception donne 500, un `Result` donne 409 | `D22-result-pattern` | `dotnet run` |
@@ -49,7 +49,7 @@ Le fichier `nuget.config` limite la restauration à nuget.org : aucune démo ne 
 | D27 | La pagination ; le numéro de suivi et la métrique d'une requête | `D27-paging-and-telemetry` | `dotnet run` |
 | D28 | Deux façons de valider : la validation intégrée de .NET 10, et FluentValidation pour une règle métier | `D28-builtin-validation` | `dotnet run` |
 | D29 | Un filtre de requête nommé : une mission marquée supprimée ne réapparaît dans aucune requête | `D29-named-query-filter` | `dotnet run` |
-| D30 | `Join` ou `LeftJoin` : toutes les missions, même celles sans freelance | `D30-left-join` | `dotnet run` |
+| D31 | La même requête avec EF Core, puis avec Dapper ; la vitesse de lecture, avec et sans `AsNoTracking()` | `D31-ef-core-or-dapper` | `dotnet run` |
 
 Les labs que les étudiants font eux-mêmes sont à côté : `M01-solid-refactor`, `M01-money-lab`, `M01-environment-lab` et `M01-captive-dependency`.
 
@@ -493,36 +493,65 @@ Sur les slides, ce SQL vient de `dotnet ef migrations add` et `dotnet ef databas
 
 ### D21-query-lab
 
-Il faut LocalDB. Les temps changent selon la machine.
+Il faut LocalDB. Les temps changent selon la machine. Dans le terminal, la sortie est en couleur (Spectre.Console) : en vert ce qui va bien, en rouge le piège. Chaque expérience a un petit dessin, et deux graphiques en barres comparent les chiffres.
 
 ```text
 0. database HireMe_D21 created: 500 missions, 100 of them Open
-1. IQueryable<Mission>: the filter becomes SQL
+
+── 1. IQueryable<Mission>: the filter becomes SQL ──────────────────────────────
+   database, 500 missions ──WHERE Status = 'Open'──► 100 rows ──► your PC
    open missions: 100 | rows that left the database: 100
-   SELECT [m].[Id], [m].[Budget], [m].[Deadline], [m].[RowVersion], [m].[Status], [m].[TitleEn] FROM [Missions] AS [m] WHERE [m].[Status] = N'Open'
-2. IEnumerable<Mission>: the filter runs in C#
+   SQL: SELECT ... FROM [Missions] AS [m] WHERE [m].[Status] = N'Open'
+
+── 2. IEnumerable<Mission>: the filter runs in C# ──────────────────────────────
+   database, 500 missions ──► 500 rows ──► your PC ──filter in C#──► 100 kept
    open missions: 100 | rows that left the database: 500
-   SELECT [m].[Id], [m].[Budget], [m].[Deadline], [m].[RowVersion], [m].[Status], [m].[TitleEn] FROM [Missions] AS [m]
-3. N+1: one query for the list, then one more for each mission
-   items: 500 | proposals counted: 750 | 793 ms
+   SQL: SELECT ... FROM [Missions] AS [m]
+                Rows sent to your PC
+   IQueryable   █████ 100
+   IEnumerable  ███████████████████████████████████████████ 500
+   => Same 100 missions on screen. One word decides who does the filtering.
+
+── 3. N+1: one query for the list, then one more for each mission ──────────────
+   your PC ──1 query──► the list, then ──500 queries──► one per mission
+   items: 500 | proposals counted: 750 | 200 ms
    commands executed: 501 (failed: 0)
-4. Projection: the same list in one query
-   items: 500 | proposals counted: 750 | 97 ms
+
+── 4. Projection: the same list in one query ───────────────────────────────────
+   your PC ──1 query──► the list with its counts, all at once
+   items: 500 | proposals counted: 750 | 29 ms
    commands executed: 1 (failed: 0)
    SELECT [m].[Id], [m].[TitleEn], (
        SELECT COUNT(*)
        FROM [Proposals] AS [p]
        WHERE [m].[Id] = [p].[MissionId])
    FROM [Missions] AS [m]
-5. Two DbContexts load the same mission; the client cancels, then the contract is signed
+                SQL commands sent
+   in a loop    ███████████████████████████████████████████ 501
+   one query    1
+   => Same list, same numbers. A query written inside a loop is the trap.
+
+── 5. Two people load the same mission, then both save ─────────────────────────
+   client     loads ──► sets Cancelled ──► saves: ok
+   freelancer loads ──────────────────────────────► sets InProgress ──► refused
    first save (Cancelled): ok
-   second save (InProgress): Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException
-   The database operation was expected to affect 1 row(s), but actually affected 0 row(s); data may have been modified or deleted since entities were loaded. See https://go.microsoft.com/fwlink/?LinkId=527962 for information on understanding and handling optimistic concurrency exceptions.
+   second save (InProgress): refused
+   Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException
+   The database operation was expected to affect 1 row(s), but actually
+   affected 0 row(s); data may have been modified or deleted since entities
+   were loaded.
    status in the database: Cancelled
-6. One SaveChanges with a valid change and an invalid one
+   => The second save loses, loudly. Nobody overwrites the other in silence.
+
+── 6. One SaveChanges with a valid change and an invalid one ───────────────────
+   mission ─► InProgress (valid)  +  proposal for a missing mission (invalid)
+   one SaveChanges ──► nothing is saved
    DbUpdateException: the proposal points at a mission that does not exist
-   status of the mission in the database: Open (the valid change was not saved either)
+   mission status in the database: Open (the valid change was not saved)
+   => All or nothing: the database never keeps half of an operation.
 ```
+
+Expériences 1 et 2 : le même filtre, fait par la base (100 lignes voyagent) ou par votre PC (500 lignes voyagent). Expériences 3 et 4 : la même liste, en 501 commandes ou en une seule. Expérience 5 : deux personnes modifient la même mission, la seconde est refusée. Expérience 6 : un `SaveChanges` enregistre tout, ou rien.
 
 ### D22-result-pattern
 
@@ -698,27 +727,51 @@ Requête 2 : l'endpoint ne tourne jamais. Requête 4 : c'est la couche la plus e
 
 ### D19-three-guards
 
-Trois blocs, un par gardien de la slide. Dans le terminal, la sortie est en couleur (Spectre.Console).
+Trois blocs, un par réglage de la slide. Dans le terminal, la sortie est en couleur (Spectre.Console).
+
+Le bloc 1 dessine l'échange pour deux sites : la page, le navigateur et l'API, avec les quatre étapes et, pour chaque en-tête, qui l'écrit.
 
 ```text
 ── 1. CORS: which web sites may call the API from a browser ────────────────────
    A page of https://hireme.example (our own Angular site)
-      answer : HTTP/1.1 200 OK
-      header : Access-Control-Allow-Origin: https://hireme.example
-      The browser gives the answer to the page.
+
+      THE PAGE              THE BROWSER                         THE API
+         │  1. get the missions │                                      │
+         │─────────────────────►│                                      │
+         │                      │  2. the browser adds                 │
+         │                      │     Origin: https://hireme.example   │
+         │                      │─────────────────────────────────────►│
+         │                      │  3. site in the API's list? YES      │
+         │                      │     the API answers 200 OK           │
+         │                      │     the API adds                     │
+         │                      │     Access-Control-Allow-Origin:     │
+         │                      │     https://hireme.example           │
+         │                      │◄─────────────────────────────────────│
+         │  4. gets the missions│  header present: allowed             │
+         │◄─────────────────────│                                      │
 
    A page of https://evil.example (a site we do not know)
-      answer : HTTP/1.1 200 OK
-      header : no Access-Control-Allow-Origin
-      The browser throws the answer away: the page gets an error.
 
-   What this shows
-   - The API did not refuse the unknown site: it answered 200 and sent the data.
-   - The only difference is one header. The browser reads it and decides
-     whether the page may see the answer. The check happens in the browser.
-   - curl, Postman or a script are not browsers: they never look at that header
-     and simply get the data.
-   So: CORS protects your users in their browser. It does not protect the API.
+      THE PAGE              THE BROWSER                         THE API
+         │  1. get the missions │                                      │
+         │─────────────────────►│                                      │
+         │                      │  2. the browser adds                 │
+         │                      │     Origin: https://evil.example     │
+         │                      │─────────────────────────────────────►│
+         │                      │  3. site in the API's list? NO       │
+         │                      │     the API answers 200 OK           │
+         │                      │     the API adds nothing:            │
+         │                      │     no Access-Control-Allow-Origin   │
+         │                      │◄─────────────────────────────────────│
+         │  4. gets an error    │  header missing: answer thrown away  │
+         │◄─────────────────────│                                      │
+
+   Who writes which header
+   - Origin is written by the browser, by itself. The page cannot change it.
+   - Access-Control-Allow-Origin is written by the API, for a listed site only.
+   - The browser makes the decision. The API answered 200 both times.
+   So: CORS protects your users in their browser. curl, Postman or a script
+   are not browsers: they never look at that header and simply get the data.
 
 ── 2. Rate limiting: 3 searches per 10 seconds, a robot sends 5 ────────────────
    request 1: HTTP/1.1 200 OK  served
@@ -734,7 +787,7 @@ Trois blocs, un par gardien de la slide. Dans le terminal, la sortie est en coul
    GET /health, no key, no login: HTTP/1.1 200 OK, body: Healthy
 ```
 
-Bloc 1 : l'API répond 200 aux deux sites ; seul l'en-tête change, et c'est le navigateur qui décide. Bloc 2 : la limite est de 3 recherches par 10 secondes. Bloc 3 : `/health` répond sans clé ni connexion.
+Bloc 1 : l'API répond 200 aux deux sites. Le navigateur écrit l'en-tête `Origin` ; l'API écrit `Access-Control-Allow-Origin`, seulement pour un site de sa liste ; et c'est le navigateur qui décide si la page reçoit la réponse. Bloc 2 : la limite est de 3 recherches par 10 secondes. Bloc 3 : `/health` répond sans clé ni connexion.
 
 ### D28-builtin-validation
 
@@ -774,24 +827,23 @@ Il faut LocalDB.
 
 Les blocs 1 et 2 n'ont écrit aucun `WHERE` sur `IsDeleted` : EF Core l'ajoute lui-même. Au bloc 3, la page de l'administrateur coupe ce filtre, et lui seul, par son nom.
 
-### D30-left-join
+### D31-ef-core-or-dapper
 
-Il faut LocalDB.
+Il faut LocalDB. Les temps du bloc 3 changent d'un PC à l'autre et d'un lancement à l'autre.
 
 ```text
-0. database HireMe_D30 created: 4 missions, 2 of them with an accepted proposal
-1. Join: only the missions that have an accepted proposal
-   rows: 2
-   Booking website      Lea
-   Logo redesign        Amira
-   SELECT [m].[TitleEn], [p0].[Freelancer] FROM [Missions] AS [m] INNER JOIN ( SELECT [p].[Freelancer], [p].[MissionId] FROM [Proposals] AS [p] WHERE [p].[Accepted] = CAST(1 AS bit) ) AS [p0] ON [m].[Id] = [p0].[MissionId]
-2. LeftJoin: every mission, with its freelancer when there is one
-   rows: 4
-   Booking website      Lea
-   Logo redesign        Amira
-   Newsletter template  (nobody yet)
-   Security audit       (nobody yet)
-   SELECT [m].[TitleEn], [p0].[Freelancer] FROM [Missions] AS [m] LEFT JOIN ( SELECT [p].[Freelancer], [p].[MissionId] FROM [Proposals] AS [p] WHERE [p].[Accepted] = CAST(1 AS bit) ) AS [p0] ON [m].[Id] = [p0].[MissionId]
+0. database HireMe_D31 created: 3 missions, 2 of them over 1000
+1. EF Core: you write C#, EF Core writes the SQL
+   2 missions: Booking website (4500), Logo redesign (1200)
+   SQL written by EF Core: SELECT [m].[Id], [m].[Budget], [m].[TitleEn] FROM [Missions] AS [m] WHERE [m].[Budget] > 1000.0
+2. Dapper: you write the SQL, Dapper fills the objects
+   2 missions: Booking website (4500), Logo redesign (1200)
+   SQL written by you:     SELECT Id, TitleEn, Budget FROM Missions WHERE Budget > @min
+3. Speed: 5000 missions are added, then all the missions are read 40 times
+   EF Core                  :  47.4 ms per read   it remembers every object, in case you change it
+   EF Core + AsNoTracking() :   9.5 ms per read   read only: nothing to remember
+   Dapper                   :   4.3 ms per read
+   Reading for display? Say AsNoTracking(). The rest is a few milliseconds.
 ```
 
-`Join` devient `INNER JOIN` et perd les deux missions sans proposition acceptée ; `LeftJoin` devient `LEFT JOIN` et les garde toutes.
+Blocs 1 et 2 : les deux renvoient les mêmes missions. Avec EF Core, vous écrivez du C# et il écrit le SQL ; avec Dapper, vous écrivez le SQL et il remplit vos objets. Bloc 3 : par défaut, EF Core garde en mémoire chaque objet lu, au cas où vous le modifieriez ; `AsNoTracking()` lui dit que vous ne faites que lire, et la lecture devient plusieurs fois plus rapide. Dapper reste un peu devant.

@@ -1,5 +1,6 @@
-// Demo D19: three guards in front of the API. CORS for browsers, rate limiting for robots,
+// Demo D19: three settings in front of the API. CORS for browsers, rate limiting for robots,
 // the health check for Azure. The program starts the API and plays each visitor itself.
+// The CORS part is drawn: the page, the browser and the API, and who writes each header.
 using Microsoft.AspNetCore.RateLimiting;
 using Spectre.Console;
 
@@ -50,13 +51,12 @@ using var http = new HttpClient { BaseAddress = new Uri(app.Urls.First()) };
 AnsiConsole.Write(new Rule("[bold]1. CORS: which web sites may call the API from a browser[/]").LeftJustified());
 await FromSite("https://hireme.example", "our own Angular site");
 await FromSite("https://evil.example", "a site we do not know");
-AnsiConsole.MarkupLine("   [bold]What this shows[/]");
-AnsiConsole.MarkupLine("   - The API did not refuse the unknown site: it answered 200 and sent the data.");
-AnsiConsole.MarkupLine("   - The only difference is one header. The [bold]browser[/] reads it and decides");
-AnsiConsole.MarkupLine("     whether the page may see the answer. The check happens in the browser.");
-AnsiConsole.MarkupLine("   - curl, Postman or a script are not browsers: they never look at that header");
-AnsiConsole.MarkupLine("     and simply get the data.");
-AnsiConsole.MarkupLine("   [bold]So:[/] CORS protects your users in their browser. It does not protect the API.");
+AnsiConsole.MarkupLine("   [bold]Who writes which header[/]");
+AnsiConsole.MarkupLine("   - [aqua]Origin[/] is written by the [aqua]browser[/], by itself. The page cannot change it.");
+AnsiConsole.MarkupLine("   - [yellow]Access-Control-Allow-Origin[/] is written by the [yellow]API[/], for a listed site only.");
+AnsiConsole.MarkupLine("   - The [aqua]browser[/] makes the decision. The API answered 200 both times.");
+AnsiConsole.MarkupLine("   [bold]So:[/] CORS protects your users in their browser. curl, Postman or a script");
+AnsiConsole.MarkupLine("   are not browsers: they never look at that header and simply get the data.");
 AnsiConsole.WriteLine();
 
 // ── 2. Rate limiting ──
@@ -87,18 +87,59 @@ async Task FromSite(string origin, string who)
     request.Headers.Add("Origin", origin);     // a browser adds this header by itself
     var response = await http.SendAsync(request);
     var allowed = response.Headers.TryGetValues("Access-Control-Allow-Origin", out var values);
+    var status = $"{(int)response.StatusCode} {response.ReasonPhrase}";
 
     AnsiConsole.MarkupLineInterpolated($"   A page of [bold]{origin}[/] ({who})");
-    AnsiConsole.MarkupLineInterpolated($"      answer : HTTP/1.1 {(int)response.StatusCode} {response.ReasonPhrase}");
+    AnsiConsole.WriteLine();
+    AnsiConsole.MarkupLine("      [bold]THE PAGE              THE BROWSER                         THE API[/]");
+    Lane("  1. get the missions", "");
+    Arrow(toTheRight: true, fromPage: true);
+    Lane("", "  2. [aqua]the browser adds[/]");
+    Lane("", $"     [aqua]Origin: {Markup.Escape(origin)}[/]");
+    Arrow(toTheRight: true, fromPage: false);
+    Lane("", $"  3. site in the API's list? [bold]{(allowed ? "YES" : "NO")}[/]");
+    Lane("", $"     the API answers {status}");
     if (allowed)
     {
-        AnsiConsole.MarkupLineInterpolated($"      header : [green]Access-Control-Allow-Origin: {values!.First()}[/]");
-        AnsiConsole.MarkupLine("      [green]The browser gives the answer to the page.[/]");
+        Lane("", "     [yellow]the API adds[/]");
+        Lane("", "     [yellow]Access-Control-Allow-Origin:[/]");
+        Lane("", $"     [yellow]{Markup.Escape(values!.First())}[/]");
     }
     else
     {
-        AnsiConsole.MarkupLine("      header : [red]no Access-Control-Allow-Origin[/]");
-        AnsiConsole.MarkupLine("      [red]The browser throws the answer away: the page gets an error.[/]");
+        Lane("", "     [yellow]the API adds nothing:[/]");
+        Lane("", "     [red]no Access-Control-Allow-Origin[/]");
     }
+    Arrow(toTheRight: false, fromPage: false);
+    if (allowed)
+    {
+        Lane("  4. [green]gets the missions[/]", "  [green]header present: allowed[/]");
+    }
+    else
+    {
+        Lane("  4. [red]gets an error[/]", "  [red]header missing: answer thrown away[/]");
+    }
+    Arrow(toTheRight: false, fromPage: true);
     AnsiConsole.WriteLine();
 }
+
+// One row of the drawing: the three vertical lines, with text between them.
+static void Lane(string betweenPageAndBrowser, string betweenBrowserAndApi) =>
+    AnsiConsole.MarkupLine(
+        "         │" + Pad(betweenPageAndBrowser, 22) + "│" + Pad(betweenBrowserAndApi, 38) + "│");
+
+// One arrow of the drawing, between the page and the browser or between the browser and the API.
+static void Arrow(bool toTheRight, bool fromPage)
+{
+    var pageSide = fromPage
+        ? (toTheRight ? new string('─', 21) + "►" : "◄" + new string('─', 21))
+        : new string(' ', 22);
+    var apiSide = fromPage
+        ? new string(' ', 38)
+        : (toTheRight ? new string('─', 37) + "►" : "◄" + new string('─', 37));
+    AnsiConsole.MarkupLine("         │" + pageSide + "│" + apiSide + "│");
+}
+
+// Pads to a width counting only the visible characters, not the colour tags.
+static string Pad(string markup, int width) =>
+    markup + new string(' ', Math.Max(0, width - Markup.Remove(markup).Length));
