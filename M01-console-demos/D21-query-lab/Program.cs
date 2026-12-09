@@ -1,5 +1,6 @@
 // Demo D21: six experiments on the same 500 missions (100 of them open).
 // Every SQL command EF Core sends is counted, so you see what really leaves your code.
+// Experiments 5 and 6 tell the same story twice: with optimistic concurrency (a version number), and without.
 // Each experiment has a small drawing, and the numbers that matter are in colour: green is fine, red is the trap.
 // It needs LocalDB (installed with Visual Studio). It uses its own database, HireMe_D21.
 using System.Data.Common;
@@ -54,9 +55,24 @@ await using (var db = Db.Create())
     AnsiConsole.MarkupLine($"   [bold red]commands executed: {Db.Counter.Executed} (failed: {Db.Counter.Failed})[/]");
 }
 
-// ── On the slide: one SELECT, only the columns the page shows ──
-Title("4. Projection: the same list in one query");
-AnsiConsole.MarkupLine("   your PC ──[green]1 query[/]──► the list with its counts, all at once");
+// ── On the slide: the two cures. Both send one query. ──
+Title("4. The same list in one query: two ways");
+
+AnsiConsole.MarkupLine("   [bold]a. Include:[/] your PC ──[green]1 query[/]──► the missions [yellow]and all their proposals[/]");
+await using (var db = Db.Create())
+{
+    Db.Counter.Reset();
+    var clock = Stopwatch.StartNew();
+    var missions = await db.Missions
+        .Include(m => m.Proposals)
+        .ToListAsync(ct);
+    var items = missions.Select(m => new MissionListItem(m.Id, m.TitleEn, m.Proposals.Count)).ToList();
+    AnsiConsole.MarkupLine($"   items: {items.Count} | proposals counted: {items.Sum(i => i.ProposalCount)} | {clock.ElapsedMilliseconds} ms");
+    AnsiConsole.MarkupLine($"   [bold green]commands executed: {Db.Counter.Executed} (failed: {Db.Counter.Failed})[/]");
+    AnsiConsole.MarkupLine($"   proposals loaded into your PC: [bold yellow]{db.ChangeTracker.Entries<Proposal>().Count()}[/]");
+}
+
+AnsiConsole.MarkupLine("   [bold]b. Select:[/]  your PC ──[green]1 query[/]──► the list with its counts, [green]nothing more[/]");
 await using (var db = Db.Create())
 {
     Db.Counter.Reset();
@@ -66,71 +82,88 @@ await using (var db = Db.Create())
         .ToListAsync(ct);
     AnsiConsole.MarkupLine($"   items: {items.Count} | proposals counted: {items.Sum(i => i.ProposalCount)} | {clock.ElapsedMilliseconds} ms");
     AnsiConsole.MarkupLine($"   [bold green]commands executed: {Db.Counter.Executed} (failed: {Db.Counter.Failed})[/]");
+    AnsiConsole.MarkupLine($"   proposals loaded into your PC: [bold green]{db.ChangeTracker.Entries<Proposal>().Count()}[/]");
     foreach (var line in Db.Counter.LastSql.Split('\n'))
         AnsiConsole.MarkupLine("   [grey]" + Markup.Escape(line.TrimEnd()) + "[/]");
-    Bars("SQL commands sent", ("in a loop  ", slowCommands, Color.Red), ("one query  ", Db.Counter.Executed, Color.Green));
+    Bars("SQL commands sent", ("in a loop  ", slowCommands, Color.Red), ("Include    ", 1, Color.Green), ("Select     ", Db.Counter.Executed, Color.Green));
 }
-Verdict("Same list, same numbers. A query written inside a loop is the trap.");
+Verdict("Both cure N+1. Need the objects: Include. Need a number: Select.");
 
 // ── On the slide: two people change the same mission ──
-Title("5. Two people load the same mission, then both save");
-AnsiConsole.MarkupLine("   [bold]client    [/] loads ──► sets Cancelled ──► [green]saves: ok[/]");
-AnsiConsole.MarkupLine("   [bold]freelancer[/] loads ──────────────────────────────► sets InProgress ──► [red]refused[/]");
-await using (var dbA = Db.Create())
-await using (var dbB = Db.Create())
+Title("5. Optimistic concurrency: two people, one mission, a version number");
+AnsiConsole.MarkupLine("   [bold]Optimistic concurrency:[/] nobody is blocked while reading or editing.");
+AnsiConsole.MarkupLine("   The check happens only when saving: \"is it still the version I read?\"");
+await using (var forClientDb = Db.Create())
+await using (var forFreelancerDb = Db.Create())
 {
-    var id = await dbA.Missions.Where(m => m.Status == MissionStatus.Open).Select(m => m.Id).FirstAsync(ct);
-    var forClient = await dbA.Missions.SingleAsync(m => m.Id == id, ct);
-    var forFreelancer = await dbB.Missions.SingleAsync(m => m.Id == id, ct);
+    var id = await forClientDb.Missions.Where(m => m.Status == MissionStatus.Open).Select(m => m.Id).FirstAsync(ct);
 
-    forClient.Status = MissionStatus.Cancelled;
-    await dbA.SaveChangesAsync(ct);
-    AnsiConsole.MarkupLine("   first save (Cancelled): [green]ok[/]");
+    var clientCopy = await forClientDb.Missions.SingleAsync(m => m.Id == id, ct);              // 1. the client opens
+    var freelancerCopy = await forFreelancerDb.Missions.SingleAsync(m => m.Id == id, ct);      // 2. the freelancer opens
+    var versionBoth = Version(clientCopy.RowVersion);
 
-    forFreelancer.Status = MissionStatus.InProgress;
-    try
+    clientCopy.Status = MissionStatus.Cancelled;                                               // 3. the client cancels
+    await forClientDb.SaveChangesAsync(ct);
+    var versionAfter = Version(clientCopy.RowVersion);
+
+    freelancerCopy.Status = MissionStatus.InProgress;                                          // 4. the freelancer starts
+    DbUpdateConcurrencyException? refusal = null;
+    try { await forFreelancerDb.SaveChangesAsync(ct); }
+    catch (DbUpdateConcurrencyException ex) { refusal = ex; }
+
+    var story = new Table().Border(TableBorder.Rounded)
+        .AddColumn("[bold]Who[/]").AddColumn("[bold]Does[/]").AddColumn("[bold]Version in the database[/]");
+    story.AddRow("client", "1. opens the mission", versionBoth);
+    story.AddRow("freelancer", "2. opens the mission", versionBoth);
+    story.AddRow("client", $"3. cancels, saves \"if {versionBoth}\"", $"[green]ok[/], becomes [bold]{versionAfter}[/]");
+    story.AddRow("freelancer", $"4. starts, saves \"if {versionBoth}\"",
+        refusal is null ? "[red]saved?![/]" : $"[bold red]refused[/]: it is {versionAfter} now");
+    AnsiConsole.Write(new Padder(story, new Padding(3, 0, 0, 0)));
+
+    if (refusal is not null)
     {
-        await dbB.SaveChangesAsync(ct);
-        AnsiConsole.MarkupLine("   second save (InProgress): ok");
-    }
-    catch (DbUpdateConcurrencyException ex)
-    {
-        AnsiConsole.MarkupLine("   second save (InProgress): [bold red]refused[/]");
-        AnsiConsole.MarkupLine("   [bold red]" + Markup.Escape(ex.GetType().FullName!) + "[/]");
+        AnsiConsole.MarkupLine("   [bold red]" + Markup.Escape(refusal.GetType().FullName!) + "[/]");
         // The message, without its last sentence (a link to the documentation), on short lines.
-        foreach (var line in Wrap(ex.Message.Split(" See ")[0], 72))
+        foreach (var line in Wrap(refusal.Message.Split(" See ")[0], 72))
             AnsiConsole.MarkupLine("   [grey]" + Markup.Escape(line) + "[/]");
     }
 
     await using var check = Db.Create();
     var status = await check.Missions.Where(m => m.Id == id).Select(m => m.Status).SingleAsync(ct);
-    AnsiConsole.MarkupLine($"   status in the database: [bold]{status}[/]");
+    AnsiConsole.MarkupLine($"   status in the database: [bold green]{status}[/]   the cancellation is kept");
 }
-Verdict("The second save loses, loudly. Nobody overwrites the other in silence.");
+Verdict("Optimistic concurrency: the second save loses, loudly, and must reload.");
 
-// ── On the slide, last line: SaveChanges saves everything, or nothing ──
-Title("6. One SaveChanges with a valid change and an invalid one");
-AnsiConsole.MarkupLine("   [green]mission ─► InProgress (valid)[/]  +  [red]proposal for a missing mission (invalid)[/]");
-AnsiConsole.MarkupLine("   one SaveChanges ──► [red]nothing is saved[/]");
-await using (var db = Db.Create())
+// ── The same four steps on a table that has no version column ──
+Title("6. No concurrency check: the same story WITHOUT a version number");
+await using (var forClientDb = Db.Create())
+await using (var forFreelancerDb = Db.Create())
 {
-    var mission = await db.Missions.Where(m => m.Status == MissionStatus.Open).FirstAsync(ct);
-    mission.Status = MissionStatus.InProgress;                               // valid
-    db.Proposals.Add(new Proposal { MissionId = 999999, CoverLetter = "No such mission" });   // invalid
-    try
-    {
-        await db.SaveChangesAsync(ct);
-    }
-    catch (DbUpdateException ex)
-    {
-        AnsiConsole.MarkupLine("   [bold red]" + ex.GetType().Name + "[/]: the proposal points at a mission that does not exist");
-    }
+    var clientCopy = await forClientDb.MissionsWithoutVersion.SingleAsync(ct);                 // 1. the client opens
+    var freelancerCopy = await forFreelancerDb.MissionsWithoutVersion.SingleAsync(ct);         // 2. the freelancer opens
+
+    clientCopy.Status = MissionStatus.Cancelled;                                               // 3. the client cancels
+    await forClientDb.SaveChangesAsync(ct);
+
+    freelancerCopy.Status = MissionStatus.InProgress;                                          // 4. the freelancer starts
+    await forFreelancerDb.SaveChangesAsync(ct);                                                // no error at all
+
+    var story = new Table().Border(TableBorder.Rounded)
+        .AddColumn("[bold]Who[/]").AddColumn("[bold]Does[/]").AddColumn("[bold]Status in the database[/]");
+    story.AddRow("client", "1. opens the mission", "Open");
+    story.AddRow("freelancer", "2. opens the mission", "Open");
+    story.AddRow("client", "3. cancels, saves", "[green]Cancelled[/]");
+    story.AddRow("freelancer", "4. starts, saves", "[bold red]InProgress[/], no error");
+    AnsiConsole.Write(new Padder(story, new Padding(3, 0, 0, 0)));
 
     await using var check = Db.Create();
-    var status = await check.Missions.Where(m => m.Id == mission.Id).Select(m => m.Status).SingleAsync(ct);
-    AnsiConsole.MarkupLine($"   mission status in the database: [bold]{status}[/] (the valid change was not saved)");
+    var status = await check.MissionsWithoutVersion.Select(m => m.Status).SingleAsync(ct);
+    AnsiConsole.MarkupLine($"   status in the database: [bold red]{status}[/]   the cancellation is erased, silently");
 }
-Verdict("All or nothing: the database never keeps half of an operation.");
+Verdict("Last write wins, in silence. One line, IsRowVersion(), prevents it.");
+
+// The version of a row, shortened to its last four characters so it can be read aloud.
+static string Version(byte[] rowVersion) => Convert.ToHexString(rowVersion)[^4..];
 
 // A coloured title line for each experiment.
 static void Title(string text)
@@ -188,6 +221,7 @@ async Task Seed()
             mission.Proposals.Add(new Proposal { FreelancerId = j, CoverLetter = $"Proposal {j} for mission {i:000}" });
         db.Missions.Add(mission);
     }
+    db.MissionsWithoutVersion.Add(new MissionWithoutVersion { TitleEn = "Mission 12", Status = MissionStatus.Open });
     await db.SaveChangesAsync(ct);
     Console.WriteLine("0. database HireMe_D21 created: 500 missions, 100 of them Open");
 }
@@ -213,12 +247,21 @@ public class Proposal
     public string CoverLetter { get; set; } = "";
 }
 
+/// <summary>The same idea as Mission, without the RowVersion column: nothing protects it.</summary>
+public class MissionWithoutVersion
+{
+    public int Id { get; set; }
+    public string TitleEn { get; set; } = "";
+    public MissionStatus Status { get; set; }
+}
+
 public record MissionListItem(int Id, string TitleEn, int ProposalCount);
 
 public class HireMeDbContext(DbContextOptions<HireMeDbContext> options) : DbContext(options)
 {
     public DbSet<Mission> Missions => Set<Mission>();
     public DbSet<Proposal> Proposals => Set<Proposal>();
+    public DbSet<MissionWithoutVersion> MissionsWithoutVersion => Set<MissionWithoutVersion>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -231,6 +274,11 @@ public class HireMeDbContext(DbContextOptions<HireMeDbContext> options) : DbCont
             builder.HasMany(m => m.Proposals).WithOne().HasForeignKey(p => p.MissionId);
         });
         modelBuilder.Entity<Proposal>().Property(p => p.CoverLetter).HasMaxLength(2000);
+        modelBuilder.Entity<MissionWithoutVersion>(builder =>
+        {
+            builder.Property(m => m.TitleEn).HasMaxLength(200);
+            builder.Property(m => m.Status).HasConversion<string>().HasMaxLength(20);
+        });
     }
 }
 

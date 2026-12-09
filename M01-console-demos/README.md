@@ -1,6 +1,6 @@
 # Démos — M01 « .NET — les fondamentaux »
 
-Une démo par slide de code du deck M01. Chaque démo a un code qui ne change jamais, de `D01` à `D31` (le code D12 n'est pas dans ce dépôt) (le code D30 n'est plus utilisé) : c'est le début du nom de son dossier, et c'est l'étiquette « démo D17 » affichée en bas à droite des slides qu'elle prouve. Chaque démo se lance avec **une commande** et écrit elle-même la preuve : pas de second terminal, pas de `curl`, pas de base à préparer.
+Une démo par slide de code du deck M01. Chaque démo a un code qui ne change jamais, de `D01` à `D31` (le code D12 n'est pas dans ce dépôt) (les codes D25 et D30 ne sont plus utilisés) : c'est le début du nom de son dossier, et c'est l'étiquette « démo D17 » affichée en bas à droite des slides qu'elle prouve. Chaque démo se lance avec **une commande** et écrit elle-même la preuve : pas de second terminal, pas de `curl`, pas de base à préparer.
 
 ## Lancer une démo
 
@@ -12,8 +12,7 @@ dotnet run
 Il faut :
 
 - le SDK **.NET 10** pour toutes les démos ;
-- **LocalDB** (installé avec Visual Studio) pour les démos D02, D20, D21, D23, D27, D29 et D31. Chacune crée sa propre base `HireMe_Dnn` et la recrée à chaque lancement : votre base `HireMe` n'est jamais touchée ;
-- **Git** pour la démo D25.
+- **LocalDB** (installé avec Visual Studio) pour les démos D02, D20, D21, D23, D27, D29 et D31. Chacune crée sa propre base `HireMe_Dnn` et la recrée à chaque lancement : votre base `HireMe` n'est jamais touchée.
 
 Le fichier `nuget.config` limite la restauration à nuget.org : aucune démo ne demande d'identifiants.
 
@@ -44,7 +43,6 @@ Le fichier `nuget.config` limite la restauration à nuget.org : aucune démo ne 
 | D22 | Une exception donne 500, un `Result` donne 409 | `D22-result-pattern` | `dotnet run` |
 | D23 | Le rangement par fonctionnalité ; un test automatique | `D23-feature-folders-and-tests` | `dotnet test` |
 | D24 | Un travail de fond ; un appel extérieur qui abandonne après 30 s | `D24-background-and-timeout` | `dotnet run` (attend 30 s) |
-| D25 | Git garde le mot de passe supprimé | `D25-secret-in-git-history` | `dotnet run` |
 | D26 | Même clé, une source par environnement | `D26-secrets-by-environment` | trois commandes, voir plus bas |
 | D27 | La pagination ; le numéro de suivi et la métrique d'une requête | `D27-paging-and-telemetry` | `dotnet run` |
 | D28 | Deux façons de valider : la validation intégrée de .NET 10, et FluentValidation pour une règle métier | `D28-builtin-validation` | `dotnet run` |
@@ -493,7 +491,7 @@ Sur les slides, ce SQL vient de `dotnet ef migrations add` et `dotnet ef databas
 
 ### D21-query-lab
 
-Il faut LocalDB. Les temps changent selon la machine. Dans le terminal, la sortie est en couleur (Spectre.Console) : en vert ce qui va bien, en rouge le piège. Chaque expérience a un petit dessin, et deux graphiques en barres comparent les chiffres.
+Il faut LocalDB. Les temps et les numéros de version changent d'un lancement à l'autre. Dans le terminal, la sortie est en couleur (Spectre.Console) : en vert ce qui va bien, en rouge le piège. Chaque expérience a un petit dessin ; deux graphiques en barres et deux tableaux racontent les chiffres.
 
 ```text
 0. database HireMe_D21 created: 500 missions, 100 of them Open
@@ -514,13 +512,18 @@ Il faut LocalDB. Les temps changent selon la machine. Dans le terminal, la sorti
 
 ── 3. N+1: one query for the list, then one more for each mission ──────────────
    your PC ──1 query──► the list, then ──500 queries──► one per mission
-   items: 500 | proposals counted: 750 | 200 ms
+   items: 500 | proposals counted: 750 | 298 ms
    commands executed: 501 (failed: 0)
 
-── 4. Projection: the same list in one query ───────────────────────────────────
-   your PC ──1 query──► the list with its counts, all at once
-   items: 500 | proposals counted: 750 | 29 ms
+── 4. The same list in one query: two ways ─────────────────────────────────────
+   a. Include: your PC ──1 query──► the missions and all their proposals
+   items: 500 | proposals counted: 750 | 102 ms
    commands executed: 1 (failed: 0)
+   proposals loaded into your PC: 750
+   b. Select:  your PC ──1 query──► the list with its counts, nothing more
+   items: 500 | proposals counted: 750 | 18 ms
+   commands executed: 1 (failed: 0)
+   proposals loaded into your PC: 0
    SELECT [m].[Id], [m].[TitleEn], (
        SELECT COUNT(*)
        FROM [Proposals] AS [p]
@@ -528,30 +531,42 @@ Il faut LocalDB. Les temps changent selon la machine. Dans le terminal, la sorti
    FROM [Missions] AS [m]
                 SQL commands sent
    in a loop    ███████████████████████████████████████████ 501
-   one query    1
-   => Same list, same numbers. A query written inside a loop is the trap.
+   Include      1
+   Select       1
+   => Both cure N+1. Need the objects: Include. Need a number: Select.
 
-── 5. Two people load the same mission, then both save ─────────────────────────
-   client     loads ──► sets Cancelled ──► saves: ok
-   freelancer loads ──────────────────────────────► sets InProgress ──► refused
-   first save (Cancelled): ok
-   second save (InProgress): refused
+── 5. Optimistic concurrency: two people, one mission, a version number ────────
+   Optimistic concurrency: nobody is blocked while reading or editing.
+   The check happens only when saving: "is it still the version I read?"
+   ╭────────────┬─────────────────────────────┬─────────────────────────╮
+   │ Who        │ Does                        │ Version in the database │
+   ├────────────┼─────────────────────────────┼─────────────────────────┤
+   │ client     │ 1. opens the mission        │ 07D1                    │
+   │ freelancer │ 2. opens the mission        │ 07D1                    │
+   │ client     │ 3. cancels, saves "if 07D1" │ ok, becomes 09C8        │
+   │ freelancer │ 4. starts, saves "if 07D1"  │ refused: it is 09C8 now │
+   ╰────────────┴─────────────────────────────┴─────────────────────────╯
    Microsoft.EntityFrameworkCore.DbUpdateConcurrencyException
    The database operation was expected to affect 1 row(s), but actually
    affected 0 row(s); data may have been modified or deleted since entities
    were loaded.
-   status in the database: Cancelled
-   => The second save loses, loudly. Nobody overwrites the other in silence.
+   status in the database: Cancelled   the cancellation is kept
+   => Optimistic concurrency: the second save loses, loudly, and must reload.
 
-── 6. One SaveChanges with a valid change and an invalid one ───────────────────
-   mission ─► InProgress (valid)  +  proposal for a missing mission (invalid)
-   one SaveChanges ──► nothing is saved
-   DbUpdateException: the proposal points at a mission that does not exist
-   mission status in the database: Open (the valid change was not saved)
-   => All or nothing: the database never keeps half of an operation.
+── 6. No concurrency check: the same story WITHOUT a version number ────────────
+   ╭────────────┬──────────────────────┬────────────────────────╮
+   │ Who        │ Does                 │ Status in the database │
+   ├────────────┼──────────────────────┼────────────────────────┤
+   │ client     │ 1. opens the mission │ Open                   │
+   │ freelancer │ 2. opens the mission │ Open                   │
+   │ client     │ 3. cancels, saves    │ Cancelled              │
+   │ freelancer │ 4. starts, saves     │ InProgress, no error   │
+   ╰────────────┴──────────────────────┴────────────────────────╯
+   status in the database: InProgress   the cancellation is erased, silently
+   => Last write wins, in silence. One line, IsRowVersion(), prevents it.
 ```
 
-Expériences 1 et 2 : le même filtre, fait par la base (100 lignes voyagent) ou par votre PC (500 lignes voyagent). Expériences 3 et 4 : la même liste, en 501 commandes ou en une seule. Expérience 5 : deux personnes modifient la même mission, la seconde est refusée. Expérience 6 : un `SaveChanges` enregistre tout, ou rien.
+Expériences 1 et 2 : le même filtre, fait par la base (100 lignes voyagent) ou par votre PC (500 lignes voyagent). Expériences 3 et 4 : la même liste, en 501 commandes ou en une seule ; l'expérience 4 montre les deux remèdes, `Include` charge aussi les 750 propositions, `Select` ne charge que la liste. Expériences 5 et 6 : deux personnes ouvrent la même mission, puis enregistrent l'une après l'autre. Avec un numéro de version (`IsRowVersion`), la seconde est refusée : c'est la concurrence optimiste (optimistic concurrency), on ne bloque personne et on vérifie seulement au moment d'enregistrer. Sans numéro de version, elle écrase la première en silence.
 
 ### D22-result-pattern
 
@@ -606,25 +621,6 @@ L'étape 3 attend vraiment 30 secondes. L'API de change est un faux, dans le mê
 3. calling a rate API that never answers. Wait 30 seconds...
    Polly.Timeout.TimeoutRejectedException: The operation didn't complete within the allowed timeout of '00:00:30'.
    gave up after 30.1 s, 3 attempts
-```
-
-### D25-secret-in-git-history
-
-Il faut Git. Le programme crée un petit dépôt dans votre dossier temporaire, avec un faux mot de passe. Vos identifiants de commit seront différents.
-
-```text
-1. the file today, after the "fix" commit
-   "Sup3rSecret" in src/HireMe.Api/appsettings.json: 0
-2. the history
-   $ git log --oneline -S "Sup3rSecret"
-   577a11a fix: remove password from appsettings
-   82c854f feat: add database connection
-3. the file as it was one commit ago
-   $ git show HEAD~1:src/HireMe.Api/appsettings.json
-   Password=Sup3rSecret!
-
-The repository is still there, to type the commands yourself:
-   cd C:\Users\<vous>\AppData\Local\Temp\hireme-d25-aacf84b7
 ```
 
 ### D26-secrets-by-environment
