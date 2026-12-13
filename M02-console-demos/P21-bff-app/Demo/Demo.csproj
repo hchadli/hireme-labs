@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+
+  <PropertyGroup>
+    <TargetFramework>net10.0</TargetFramework>
+    <Nullable>enable</Nullable>
+    <ImplicitUsings>enable</ImplicitUsings>
+  </PropertyGroup>
+
+  <ItemGroup>
+    <PackageReference Include="Spectre.Console" Version="0.57.2" />
+  </ItemGroup>
+
+  <!-- Only so that ONE command can start the five applications. In real life each one is deployed on its own. -->
+  <ItemGroup>
+    <ProjectReference Include="..\Missions.Api\Missions.Api.csproj" />
+    <ProjectReference Include="..\Freelancers.Api\Freelancers.Api.csproj" />
+    <ProjectReference Include="..\Reviews.Api\Reviews.Api.csproj" />
+    <ProjectReference Include="..\Mobile.Bff\Mobile.Bff.csproj" />
+    <ProjectReference Include="..\Web.Bff\Web.Bff.csproj" />
+  </ItemGroup>
+
+</Project>

@@ -1,0 +1,8 @@
+<Solution>
+  <Project Path="Demo/Demo.csproj" />
+  <Project Path="Freelancers.Api/Freelancers.Api.csproj" />
+  <Project Path="Missions.Api/Missions.Api.csproj" />
+  <Project Path="Mobile.Bff/Mobile.Bff.csproj" />
+  <Project Path="Reviews.Api/Reviews.Api.csproj" />
+  <Project Path="Web.Bff/Web.Bff.csproj" />
+</Solution>

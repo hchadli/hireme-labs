@@ -14,6 +14,8 @@ des missions et où des freelances y répondent.
 | [`M01-environment-lab`](M01-environment-lab) | M01 — .NET, les fondamentaux | Changer d'environnement sans changer de code, puis ajouter une sonde de santé |
 | [`M01-captive-dependency`](M01-captive-dependency) | M01 — .NET, les fondamentaux | Trouver et corriger un bug de durée de vie |
 | [`M01-console-demos`](M01-console-demos) | M01 — .NET, les fondamentaux | Les démos du cours : une par slide de code, une commande chacune |
+| [`M02-hireme-labs`](M02-hireme-labs) | M02 — Les design patterns | Les trois labs : quatre projets, une première query, `CreateMission` par le médiateur |
+| [`M02-console-demos`](M02-console-demos) | M02 — Les design patterns | Les démos du cours, de `P01` à `P21` : une commande chacune, en couleur |
 
 ## Prérequis
 
