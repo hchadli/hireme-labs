@@ -1,0 +1,6 @@
+{
+  "tenantId": "<TENANT-ID>",
+  "spaClientId": "<the client id of YOUR hireme-spa registration>",
+  "apiClientId": "<the client id of YOUR hireme-api registration>",
+  "apiUrl": "http://localhost:5080"
+}

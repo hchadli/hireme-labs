@@ -1,0 +1,41 @@
+<header>
+  <h1>HireMe</h1>
+  @if (isSignedIn()) {
+    <span class="who">{{ account()?.name }} · {{ account()?.username }}</span>
+    <button type="button" (click)="signOut()">Sign out</button>
+  } @else {
+    <button type="button" class="primary" (click)="signIn()">Sign in</button>
+  }
+</header>
+
+<main>
+  @if (!isSignedIn()) {
+    <p class="hint">Nobody is signed in. Try the call without a token, then sign in.</p>
+  }
+
+  <section class="actions">
+    <button type="button" (click)="readWithoutToken()">Read missions, no token</button>
+    <button type="button" [disabled]="!isSignedIn()" (click)="whoAmI()">Who am I? (what the API sees)</button>
+    <button type="button" [disabled]="!isSignedIn()" (click)="readMissions()">Read missions</button>
+    <button type="button" [disabled]="!isSignedIn()" (click)="publishMission()">Publish a mission</button>
+    <button type="button" [disabled]="!isSignedIn()" (click)="deleteMission()">Delete mission 1</button>
+  </section>
+
+  <table>
+    <thead>
+      <tr><th>Request</th><th>Status</th><th>Meaning</th><th>Answer</th></tr>
+    </thead>
+    <tbody>
+      @for (call of calls(); track $index) {
+        <tr>
+          <td>{{ call.request }}</td>
+          <td><span class="status" [class.ok]="call.status < 300" [class.refused]="call.status >= 400">{{ call.status }}</span></td>
+          <td>{{ call.meaning }}</td>
+          <td class="body">{{ call.body }}</td>
+        </tr>
+      } @empty {
+        <tr><td colspan="4" class="hint">No call yet.</td></tr>
+      }
+    </tbody>
+  </table>
+</main>
