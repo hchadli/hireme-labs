@@ -1,0 +1,30 @@
+# One simulated deployment. It prints what it would do: nothing is sent to Azure.
+name: Deploy
+
+on:
+  workflow_call:
+    inputs:
+      environment:
+        required: true
+        type: string
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: hireme-${{ inputs.environment }}
+    steps:
+      - uses: actions/download-artifact@v8
+        with:
+          name: hireme-api
+          path: package
+
+      - name: Deploy (simulation)
+        env:
+          DB_PASSWORD: ${{ secrets.DB_PASSWORD }}
+        run: |
+          echo "Environment : ${{ inputs.environment }}"
+          echo "Address     : ${{ vars.APP_URL }}"
+          echo "Log level   : ${{ vars.LOG_LEVEL }}"
+          echo "Password    : $DB_PASSWORD"
+          echo "Package     : $(sha256sum package/HireMe.Api.dll | cut -c1-12)"
+          echo "Simulation  : nothing was sent to Azure"

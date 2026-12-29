@@ -1,0 +1,25 @@
+# One simulated deployment. It prints what it would do: nothing is sent to Azure.
+parameters:
+  - name: environment
+    type: string
+
+stages:
+  - stage: ${{ parameters.environment }}
+    condition: and(succeeded(), eq(variables['Build.SourceBranch'], 'refs/heads/main'))
+    variables:
+      - group: hireme-${{ parameters.environment }}
+    jobs:
+      - deployment: Deploy
+        environment: hireme-${{ parameters.environment }}
+        strategy:
+          runOnce:
+            deploy:
+              steps:
+                - script: |
+                    echo "Environment : ${{ parameters.environment }}"
+                    echo "Address     : $(AppUrl)"
+                    echo "Log level   : $(LogLevel)"
+                    echo "Password    : $(DbPassword)"
+                    echo "Package     : $(sha256sum $(Pipeline.Workspace)/hireme-api/HireMe.Api.dll | cut -c1-12)"
+                    echo "Simulation  : nothing was sent to Azure"
+                  displayName: Deploy to ${{ parameters.environment }} (simulation)

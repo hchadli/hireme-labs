@@ -16,6 +16,10 @@ des missions et où des freelances y répondent.
 | [`M01-console-demos`](M01-console-demos) | M01 — .NET, les fondamentaux | Les démos du cours : une par slide de code, une commande chacune |
 | [`M02-hireme-labs`](M02-hireme-labs) | M02 — Les design patterns | Les trois labs : quatre projets, une première query, `CreateMission` par le médiateur |
 | [`M02-console-demos`](M02-console-demos) | M02 — Les design patterns | Les démos du cours, de `P01` à `P21` : une commande chacune, en couleur |
+| [`M03-hireme-labs`](M03-hireme-labs) | M03 — Authentification et autorisation | Les trois labs : sécuriser votre HireMe |
+| [`M03-console-demos`](M03-console-demos) | M03 — Authentification et autorisation | Les démos du cours, de `A01` à `A09` |
+| [`M04-hireme-labs`](M04-hireme-labs) | M04 — Collaborer autour du code | Les cinq labs : pull request, pipeline, environnements, Azure, package |
+| [`M04-hireme-demo`](M04-hireme-demo) | M04 — Collaborer autour du code | Le projet à recopier : pipelines Azure DevOps et GitHub, deux packages |
 
 ## Prérequis
 

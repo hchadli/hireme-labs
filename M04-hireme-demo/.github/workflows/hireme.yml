@@ -1,0 +1,58 @@
+name: HireMe
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Install .NET 10
+        uses: actions/setup-dotnet@v6
+        with:
+          dotnet-version: 10.x
+
+      - name: Build
+        run: dotnet build --configuration Release
+
+      - name: Test
+        run: dotnet test --configuration Release --no-build
+
+      - name: Prepare the package
+        run: dotnet publish HireMe.Api --configuration Release --output package
+
+      - name: Keep the package
+        uses: actions/upload-artifact@v7
+        with:
+          name: hireme-api
+          path: package
+
+  # The same steps for each environment: see deploy.yml
+  dev:
+    needs: build
+    if: github.ref == 'refs/heads/main'
+    uses: ./.github/workflows/deploy.yml
+    with: { environment: dev }
+    secrets: inherit
+
+  tst:
+    needs: dev
+    uses: ./.github/workflows/deploy.yml
+    with: { environment: tst }
+    secrets: inherit
+
+  acc:
+    needs: tst
+    uses: ./.github/workflows/deploy.yml
+    with: { environment: acc }
+    secrets: inherit
+
+  prd:
+    needs: acc
+    uses: ./.github/workflows/deploy.yml
+    with: { environment: prd }
+    secrets: inherit

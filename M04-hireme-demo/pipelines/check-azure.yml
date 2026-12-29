@@ -1,0 +1,15 @@
+# Proves that the pipeline can talk to Azure. It reads one name and creates nothing.
+trigger: none
+
+pool:
+  vmImage: ubuntu-latest
+
+steps:
+  - task: AzureCLI@2
+    displayName: Read the resource group
+    inputs:
+      azureSubscription: sc-hireme-dev
+      scriptType: bash
+      scriptLocation: inlineScript
+      inlineScript: |
+        az group show --name rg-ephec-dev --query "{name:name, region:location}" --output table

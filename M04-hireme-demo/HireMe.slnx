@@ -1,0 +1,5 @@
+<Solution>
+  <Project Path="HireMe.Api/HireMe.Api.csproj" />
+  <Project Path="HireMe.Domain/HireMe.Domain.csproj" />
+  <Project Path="HireMe.Tests/HireMe.Tests.csproj" />
+</Solution>

@@ -1,0 +1,38 @@
+# Tests one package, packs it and publishes it to the feed.
+trigger:
+  branches:
+    include: [main]
+  paths:
+    include: [libs]
+
+parameters:
+  - name: package
+    type: string
+    default: HireMe.CompanyNumber
+
+pool:
+  vmImage: ubuntu-latest
+
+variables:
+  feed: https://pkgs.dev.azure.com/hchadli/HireMe-demo/_packaging/hireme-packages/nuget/v3/index.json
+
+steps:
+  - task: UseDotNet@2
+    displayName: Install .NET 10
+    inputs:
+      version: 10.x
+
+  - task: DotNetCoreCLI@2
+    displayName: Test
+    inputs:
+      command: test
+      projects: libs/${{ parameters.package }}.Tests
+
+  - script: dotnet pack libs/${{ parameters.package }} --output $(Build.ArtifactStagingDirectory)
+    displayName: Pack
+
+  - task: NuGetAuthenticate@1
+    displayName: Sign in to the feed
+
+  - script: dotnet nuget push "$(Build.ArtifactStagingDirectory)/*.nupkg" --source $(feed) --api-key az
+    displayName: Publish
